@@ -113,6 +113,15 @@ pub fn with_data<T>(edit: impl FnOnce(&mut tracker::TimeData) -> Result<T>) -> R
     Ok(result)
 }
 
+/// Migrate the store once under its lock, never in `load_data`: a write from a
+/// loader would surprise every read-only path.
+pub fn migrate_under_lock() -> Result<()> {
+    with_data(|data| {
+        tracker::migrate(data);
+        Ok(())
+    })
+}
+
 /// The one lock every test that repoints an env var (`HOME`, `TT_MARK_DIR`)
 /// serialises against — env is process-wide, so do not add a second.
 #[cfg(test)]

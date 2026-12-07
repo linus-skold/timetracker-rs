@@ -233,7 +233,7 @@ fn mark_ref<'a>(
 
 /// The phase as the messages name it: `<project>/<issue> <phase>`, `-` sentinel
 /// included, plus `:<label>` for a mark with an agent label.
-fn phase_name(mark: MarkRef) -> String {
+pub(crate) fn phase_name(mark: MarkRef) -> String {
     let name = format!("{}/{} {}", mark.project, mark.issue, mark.phase);
     match mark.agent {
         Some(agent) => format!("{name}:{agent}"),
