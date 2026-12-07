@@ -1,0 +1,143 @@
+//! The operations return typed results and neither print nor exit.
+
+use std::fs;
+
+use super::close::{Close, end_mark};
+use super::operations::{begin_mark, cancel_mark, touch_mark};
+use super::outcome::{BeginOutcome, Stop};
+use crate::audit;
+use crate::marks::{self, MarkRef};
+use crate::storage;
+
+const MARK: MarkRef = MarkRef {
+    project: "demo",
+    issue: "7",
+    phase: "impl",
+    agent: None,
+};
+
+fn close<'a>(summary: &'a str, minutes: Option<&'a str>, full: bool) -> Close<'a> {
+    Close {
+        summary,
+        minutes,
+        full,
+        trim: false,
+        session: None,
+        data: None,
+    }
+}
+
+/// An open mark that began `start_ago` minutes ago, with bare beats at the given
+/// minutes after its start.
+fn write_mark(start_ago: i64, beats_after_start: &[i64]) {
+    let dir = marks::mark_dir().expect("a mark dir");
+    let key = marks::mark_key(MARK);
+    let start = chrono::Local::now().timestamp() - start_ago * 60;
+    fs::create_dir_all(dir.join("beats")).unwrap();
+    fs::write(marks::mark_path(&dir, &key), format!("{start}\n")).unwrap();
+    let beats: String = beats_after_start
+        .iter()
+        .map(|minute| format!("{}\n", start + minute * 60))
+        .collect();
+    fs::write(marks::beats_path(&dir, &key), beats).unwrap();
+}
+
+fn entry_count() -> usize {
+    storage::load_data().unwrap().entries.len()
+}
+
+#[test]
+fn begin_then_end_logs_one_entry_and_clears_the_mark() {
+    let _guard = storage::env_guard();
+    storage::env_sandbox("agent-ops-roundtrip");
+
+    let began = begin_mark(MARK).ok().expect("begin succeeds");
+    assert!(matches!(began, BeginOutcome::Created { .. }));
+    let again = begin_mark(MARK).ok().expect("a second begin succeeds");
+    assert!(matches!(again, BeginOutcome::AlreadyOpen { .. }));
+    touch_mark(MARK).ok().expect("the mark is open");
+
+    let ended = end_mark(MARK, close("wired the thing", Some("5"), false))
+        .ok()
+        .expect("end succeeds");
+
+    assert_eq!(ended.recorded.duration.num_minutes(), 5);
+    assert_eq!(ended.recorded.project.as_deref(), Some("demo"));
+    assert!(ended.recorded.tags.iter().any(|tag| tag == "agent"));
+    assert!(ended.clear_error.is_none());
+    assert_eq!(entry_count(), 1);
+    assert!(marks::open_marks().is_empty(), "the close clears the mark");
+}
+
+#[test]
+fn touching_an_unmarked_phase_is_rejected_with_code_64() {
+    let _guard = storage::env_guard();
+    storage::env_sandbox("agent-ops-touch");
+
+    match touch_mark(MARK) {
+        Err(Stop::Rejected { code, lines }) => {
+            assert_eq!(code, 64);
+            assert!(lines[0].contains("nothing to touch"), "{lines:?}");
+        }
+        _ => panic!("a touch with no mark must be rejected"),
+    }
+}
+
+#[test]
+fn a_bad_minutes_argument_is_rejected_before_anything_is_logged() {
+    let _guard = storage::env_guard();
+    storage::env_sandbox("agent-ops-minutes");
+
+    match end_mark(MARK, close("x", Some("-5"), false)) {
+        Err(Stop::Rejected { code, .. }) => assert_eq!(code, 64),
+        _ => panic!("minutes with a sign must be rejected"),
+    }
+    assert_eq!(entry_count(), 0);
+}
+
+#[test]
+fn a_flagged_gap_returns_a_refusal_and_keeps_the_mark() {
+    let _guard = storage::env_guard();
+    storage::env_sandbox("agent-ops-gap");
+    let gap = audit::thresholds().gap;
+    // One beat a minute in, the next a flagged silence later.
+    write_mark(gap + 40, &[1, 1 + gap + 30]);
+
+    let Err(Stop::Refused(refusal)) = end_mark(MARK, close("x", None, false)) else {
+        panic!("a close over a flagged gap must be refused");
+    };
+
+    assert_eq!(refusal.gap_minutes, gap + 30);
+    assert_eq!(refusal.measured_minutes, gap + 31);
+    assert_eq!(refusal.trimmed_minutes, 1);
+    assert!(refusal.lines()[1].contains("--full logs"), "{refusal:?}");
+    assert_eq!(entry_count(), 0, "a refusal logs nothing");
+    assert_eq!(marks::open_marks().len(), 1, "the mark stays open");
+}
+
+#[test]
+fn full_logs_the_measured_span_over_a_flagged_gap() {
+    let _guard = storage::env_guard();
+    storage::env_sandbox("agent-ops-full");
+    let gap = audit::thresholds().gap;
+    write_mark(gap + 40, &[1, 1 + gap + 30]);
+
+    let ended = end_mark(MARK, close("x", None, true))
+        .ok()
+        .expect("full overrides the refusal");
+
+    assert_eq!(ended.recorded.duration.num_minutes(), gap + 31);
+    assert_eq!(entry_count(), 1);
+}
+
+#[test]
+fn cancel_drops_the_mark_and_logs_nothing() {
+    let _guard = storage::env_guard();
+    storage::env_sandbox("agent-ops-cancel");
+    begin_mark(MARK).ok().expect("begin succeeds");
+
+    cancel_mark(MARK).ok().expect("cancel succeeds");
+
+    assert!(marks::open_marks().is_empty());
+    assert_eq!(entry_count(), 0);
+}
