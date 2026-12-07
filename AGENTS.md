@@ -12,7 +12,7 @@ tt agent end   <project> <issue|-> <phase> "<summary>"      # done — logs real
 With the `tt` MCP server connected, use its `agent_begin|touch|end` tools first;
 else use these commands.
 
-`<project>` is `$TT_PROJECT`, else the repo directory name. `<issue>` is the
+`<project>` is `$TT_PROJECT`, else the main repo name (see Naming). `<issue>` is the
 issue number, or `-`. `<phase>` is one of:
 
 | Work | Phase |
@@ -45,7 +45,11 @@ the tools are not in your tool list, when a tool call fails because the server i
 down, or when no tool does the action (`item`, `audit`, and reads other than
 `open_marks`). The rules and the logged time are the same on both routes. Both
 routes share one store, so a mark that you begin on one route you can end on the
-other. Where you can, begin and end a mark on the same route.
+other. Where you can, begin and end a mark on the same route. If an `agent_end` call
+got no reply, do not retry it at once. Call `open_marks` (or run `tt agent list`)
+first. If the mark is gone, the close was recorded: do not retry. A retry with
+explicit minutes would log a second entry, because explicit minutes close a phase
+that has no mark.
 
 ## Rules
 
@@ -124,14 +128,12 @@ rules and the same logged time. All the rules in this file still apply.
 | `open_marks` | `tt agent list`, as JSON |
 
 `phase` is one of the eight phases and `issue` is a number or `"-"`. `project` is
-optional: it defaults to the project rule in Naming. `open_marks` with no project
-lists the marks of every project. A refused `agent_end` returns an error with
+required on every tool that takes one: name it by the Naming rule. The server does
+not guess it. `open_marks` with no project lists the marks of every project. A refused `agent_end` returns an error with
 `refused: "gap"`, the gap and both totals, and `options`. Call it again with one
 of the `options` (`full` or `trim`), or with explicit `minutes`. `trim` is not
-always offered: it can leave nothing to log. There is no tool for `item`: use the
+always offered: it can leave no time inside the mark to log. There is no tool for `item`: use the
 shell.
-
-Set it up once with `claude mcp add --scope user tt -- tt mcp`.
 
 ## Commands
 
@@ -218,7 +220,7 @@ as unaccounted again, and `tt agent list` marks the row `[stale]` and prints
 under it the exact `tt agent end` line that logs the work and clears it —
 `--trim` when you touched the phase, explicit minutes when only the hooks beat it
 or nothing did, since `--trim` on an untouched phase reads the whole span as one
-gap and cuts nothing, logging all of it.
+gap, so it refuses and leaves the mark open. Use `--full` or explicit minutes.
 
 **Unaccounted activity is reconciled per session.** Two sessions working one
 project in the same minute are two agents, so the audit prints a row for each
