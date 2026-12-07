@@ -249,6 +249,49 @@ pub fn log_gated(
     request: LogRequest,
     gate: impl FnOnce() -> Result<CloseStart>,
 ) -> Result<CloseStart> {
+    let confirm_on_stderr = request.confirm_on_stderr;
+    match record_gated(request, gate)? {
+        Ok(recorded) => {
+            let confirmation = recorded.confirmation();
+            match confirm_on_stderr {
+                true => eprintln!("{confirmation}"),
+                false => println!("{confirmation}"),
+            }
+            Ok(CloseStart::Started)
+        }
+        Err(refused) => Ok(refused),
+    }
+}
+
+/// The entry [`record_gated`] wrote, as the caller reports it.
+pub struct Recorded {
+    pub description: String,
+    pub project: Option<String>,
+    pub tags: Vec<String>,
+    /// What the store holds: the sum of the pieces after a trim.
+    pub duration: Duration,
+}
+
+impl Recorded {
+    /// The line `tt` prints after a log.
+    pub fn confirmation(&self) -> String {
+        format!(
+            "{} Logged: \"{}\"{}{} - Duration: {}",
+            icons::logged(),
+            self.description,
+            project_display(self.project.as_ref()),
+            tags_display(&self.tags),
+            duration::format(self.duration)
+        )
+    }
+}
+
+/// [`log_gated`] without the printing, so a caller with no terminal can report
+/// the entry itself. `Err` carries the gate's refusal; nothing is logged then.
+pub fn record_gated(
+    request: LogRequest,
+    gate: impl FnOnce() -> Result<CloseStart>,
+) -> Result<std::result::Result<Recorded, CloseStart>> {
     let LogRequest {
         description,
         time,
@@ -258,7 +301,7 @@ pub fn log_gated(
         trim,
         ended_at,
         data: custom_data,
-        confirm_on_stderr,
+        confirm_on_stderr: _,
     } = request;
     let end_time = ended_at.unwrap_or_else(Local::now);
     let start_time = end_time - time;
@@ -311,22 +354,15 @@ pub fn log_gated(
     })?;
     let stored = match outcome {
         Ok(stored) => stored,
-        Err(refused) => return Ok(refused),
+        Err(refused) => return Ok(Err(refused)),
     };
 
-    let confirmation = format!(
-        "{} Logged: \"{}\"{}{} - Duration: {}",
-        icons::logged(),
-        desc,
-        project_display(project.as_ref()),
-        tags_display(&tags),
-        duration::format(stored)
-    );
-    match confirm_on_stderr {
-        true => eprintln!("{confirmation}"),
-        false => println!("{confirmation}"),
-    }
-    Ok(CloseStart::Started)
+    Ok(Ok(Recorded {
+        description: desc,
+        project,
+        tags,
+        duration: stored,
+    }))
 }
 
 pub fn today() -> Result<()> {

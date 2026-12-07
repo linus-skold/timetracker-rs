@@ -91,6 +91,46 @@ impl Case {
     }
 
     fn run_full(&self, args: &[&str], mark_dir: bool, env: &[(&str, &str)]) -> Run {
+        let Output {
+            status,
+            stdout,
+            stderr,
+        } = self
+            .sandboxed_command(args, mark_dir, env)
+            .output()
+            .expect("the tt binary should run");
+        Run {
+            status: status.code(),
+            stdout: String::from_utf8_lossy(&stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&stderr).into_owned(),
+        }
+    }
+
+    /// Run `tt <args>` with `input` on its stdin, which is then closed. For a
+    /// server that runs until its input ends.
+    pub fn run_with_stdin(&self, args: &[&str], env: &[(&str, &str)], input: &str) -> Run {
+        use std::io::Write;
+        use std::process::Stdio;
+
+        let mut child = self
+            .sandboxed_command(args, true, env)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .expect("the tt binary should start");
+        let mut stdin = child.stdin.take().expect("a piped stdin");
+        stdin.write_all(input.as_bytes()).expect("write the input");
+        drop(stdin);
+        let output = child.wait_with_output().expect("the tt binary should end");
+        Run {
+            status: output.status.code(),
+            stdout: String::from_utf8_lossy(&output.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&output.stderr).into_owned(),
+        }
+    }
+
+    fn sandboxed_command(&self, args: &[&str], mark_dir: bool, env: &[(&str, &str)]) -> Command {
         let root = self.home.parent().unwrap();
         assert!(
             self.home.starts_with(std::env::temp_dir())
@@ -121,17 +161,7 @@ impl Case {
             command.env(key, value);
         }
         command.args(args);
-
-        let Output {
-            status,
-            stdout,
-            stderr,
-        } = command.output().expect("the tt binary should run");
-        Run {
-            status: status.code(),
-            stdout: String::from_utf8_lossy(&stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&stderr).into_owned(),
-        }
+        command
     }
 
     pub fn mark_file(&self, key: &str) -> PathBuf {

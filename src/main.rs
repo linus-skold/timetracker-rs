@@ -13,6 +13,7 @@ mod entry_data;
 mod entry_edit;
 mod icons;
 mod marks;
+mod mcp;
 mod naming;
 mod paths;
 mod report;
@@ -59,12 +60,7 @@ fn main() -> Result<()> {
             );
         }
 
-        // Migrate once under the store lock, never in `load_data`: a write from
-        // a loader would surprise every read-only path.
-        storage::with_data(|data| {
-            tracker::migrate(data);
-            Ok(())
-        })?;
+        storage::migrate_under_lock()?;
     }
 
     match command {
@@ -136,6 +132,7 @@ fn main() -> Result<()> {
         Commands::Export { output } => transfer::export(output.as_deref()),
         Commands::Import { path, replace } => transfer::import(&path, replace),
         Commands::Completions { shell } => commands::completions(shell.as_deref()),
+        Commands::Mcp => mcp::run(),
     }
 }
 
@@ -150,7 +147,9 @@ fn needs_store_preamble(command: &Commands) -> bool {
         Commands::Report { .. }
         | Commands::Update { .. }
         | Commands::Skill { .. }
-        | Commands::Completions { .. } => false,
+        | Commands::Completions { .. }
+        // Each tool call that writes an entry migrates for itself.
+        | Commands::Mcp => false,
         Commands::Agent { command } => command.touches_store(),
         Commands::Start { .. }
         | Commands::Stop

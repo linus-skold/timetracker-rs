@@ -314,6 +314,37 @@ tt --skill > SKILL.md                      # bash, zsh, fish
 tt --skill | save path/to/SKILL.md         # Nushell
 ```
 
+### `tt mcp`
+
+Serve the agent time-logging tools to an MCP client over stdio, so an agent logs
+time through typed tools and not shell commands. The tools are `agent_begin`,
+`agent_touch`, `agent_end`, `agent_cancel`, `agent_resolve`, `agent_dismiss` and
+`open_marks`. Each one does what the `tt agent` command of the same name does.
+`open_marks` returns the data of `tt agent list` as JSON.
+
+```sh
+claude mcp add --scope user tt -- tt mcp
+```
+
+`phase` is one of `plan`, `impl`, `qa`, `review`, `docs`, `spike`, `explore` or
+`ops`. `issue` is a number or `"-"`. `project` is required on every tool that takes
+one, and the server does not guess it. Name it as the skill's Naming rule says:
+`$TT_PROJECT` if not empty; else the main repo's directory name, which is right in a
+worktree; else the top-level directory name; else the current directory name. The
+activity hook uses the same rule. `open_marks` with no project lists the marks of
+every project, as `tt agent list` does.
+
+A close that the CLI refuses with exit 65 comes back as a tool error with
+`refused: "gap"`, the gap, both totals and `options`. Call `agent_end` again with
+one of the `options` (`full` or `trim`), or with `minutes`. `trim` is not always
+offered: it can leave no time inside the mark to log. If the entry
+is logged but its mark cannot be cleared, the result is a success with
+`mark_cleared: false` and a `next` field. Do not retry the close; call `agent_cancel`.
+
+stdout carries protocol frames only. The server prints no update notice, and its
+diagnostics go to stderr. It reads the same stores, config and environment
+variables as the CLI.
+
 ### `tt completions [shell]`
 
 Print the shell completion hook for `bash`, `zsh`, `fish`, `powershell`,

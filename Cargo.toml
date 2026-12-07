@@ -22,3 +22,6 @@ crossterm = "0.28"
 self_update = { version = "0.44", default-features = false, features = ["reqwest", "rustls"] }
 semver = "1"
 uuid = { version = "1.29.2", features = ["v4", "serde"] }
+rmcp = { version = "3.12.1", default-features = false, features = ["server", "transport-io", "macros"] }
+schemars = "1"
+tokio = { version = "1", default-features = false, features = ["rt"] }

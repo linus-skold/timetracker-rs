@@ -7,11 +7,24 @@ description: Time-logging contract for coding agents working in a repo tracked w
 
 **Before your first file-changing tool call, open a mark; close it when that
 phase of work finishes** — `tt agent begin|touch|end <project> <issue|-> <phase>
-["<summary>" on end]`. Project: `$TT_PROJECT`, else the repo directory name.
-Phase: `plan|impl|qa|review|docs|spike|explore|ops`. Full contract: session-start
-context or `/tt-time-logging`.
+["<summary>" on end]`. Project: `$TT_PROJECT`, else the main repo name (see Naming).
+Phase: `plan|impl|qa|review|docs|spike|explore|ops`. With the `tt` MCP server
+connected, use its `agent_begin|touch|end` tools first; else use these commands.
+Full contract: session-start context or `/tt-time-logging`.
 
 <!-- card:end — everything above is the per-prompt card; see scripts/tt-contract-hook.mjs -->
+
+**MCP or CLI.** If the `tt` MCP server is connected and its tools are in your tool
+list, use the tools. Use the CLI commands when the server is not connected, when
+the tools are not in your tool list, when a tool call fails because the server is
+down, or when no tool does the action (`item`, `audit`, and reads other than
+`open_marks`). The rules and the logged time are the same on both routes. Both
+routes share one store, so a mark that you begin on one route you can end on the
+other. Where you can, begin and end a mark on the same route. If an `agent_end` call
+got no reply, do not retry it at once. Call `open_marks` (or run `tt agent list`)
+first. If the mark is gone, the close was recorded: do not retry. A retry with
+explicit minutes would log a second entry, because explicit minutes close a phase
+that has no mark.
 
 ```sh
 tt agent begin <project> <issue|-> <phase>
@@ -19,7 +32,7 @@ tt agent touch <project> <issue|-> <phase>                  # still working
 tt agent end   <project> <issue|-> <phase> "<summary>"      # done — logs real elapsed time
 ```
 
-`<project>` is `$TT_PROJECT`, else the repo directory name. `<issue>` is the
+`<project>` is `$TT_PROJECT`, else the repo name (see Naming). `<issue>` is the
 issue number, or `-`. `<phase>` is one of:
 
 | Work | Phase |
@@ -60,9 +73,11 @@ in [README.md](README.md), not here.
 
 ## Naming
 
-- **project** — resolve in order: **`$TT_PROJECT`** if it is set, else the repo
-  directory name `basename $(git rev-parse --show-toplevel)`, else ask. A directory
-  name is a guess that is usually right; `$TT_PROJECT` is a statement, and the two
+- **project** — resolve in order: **`$TT_PROJECT`** if it is set and not empty; else the
+  main repo's directory name, which is right inside a worktree (the parent of
+  `git rev-parse --path-format=absolute --git-common-dir`); else the name of
+  `git rev-parse --show-toplevel`; else the current directory's name. `tt mcp` and the
+  activity hook use this same order. A directory name is a guess that is usually right; `$TT_PROJECT` is a statement, and the two
   diverge for clones renamed on disk, for multi-repo projects, and for monorepos
   whose directory is not what time is billed to. (If the operator uses a per-repo
   environment manager such as `mise` or `direnv`, `$TT_PROJECT` is a natural thing
@@ -98,7 +113,29 @@ tag duplicating it only made every project appear twice in the tag list.
 `#agent` comes only from `item` and `end`. A plain `tt log …` written by hand stays
 unmarked, which is what makes the two distinguishable at all.
 
+## MCP tools
+
+When the `tt` MCP server is connected, call its tools instead of the shell
+commands. Each tool does what the command of the same name does, with the same
+rules and the same logged time. All the rules in this file still apply.
+
+| Tool | Same as |
+|---|---|
+| `agent_begin`, `agent_touch`, `agent_end`, `agent_cancel` | `tt agent begin`, `touch`, `end`, `cancel` |
+| `agent_resolve`, `agent_dismiss` | `tt agent resolve`, `dismiss` |
+| `open_marks` | `tt agent list`, as JSON |
+
+`phase` is one of the eight phases and `issue` is a number or `"-"`. `project` is
+required on every tool that takes one: name it by the Naming rule. The server does
+not guess it. `open_marks` with no project lists the marks of every project. A refused `agent_end` returns an error with
+`refused: "gap"`, the gap and both totals, and `options`. Call it again with one
+of the `options` (`full` or `trim`), or with explicit `minutes`. `trim` is not
+always offered: it can leave no time inside the mark to log. There is no tool for `item`: use the
+shell.
+
 ## Commands
+
+This is the CLI route. Use it when the MCP tools are not available; see MCP or CLI.
 
 `begin`/`touch`/`end` is the primary flow: open a mark when a piece of work
 starts, touch it if it runs long, and close it when the work is done. `end`
@@ -181,7 +218,7 @@ as unaccounted again, and `tt agent list` marks the row `[stale]` and prints
 under it the exact `tt agent end` line that logs the work and clears it —
 `--trim` when you touched the phase, explicit minutes when only the hooks beat it
 or nothing did, since `--trim` on an untouched phase reads the whole span as one
-gap and cuts nothing, logging all of it.
+gap, so it refuses and leaves the mark open. Use `--full` or explicit minutes.
 
 **Unaccounted activity is reconciled per session.** Two sessions working one
 project in the same minute are two agents, so the audit prints a row for each

@@ -179,6 +179,8 @@ pub enum Commands {
         #[arg(value_parser = PossibleValuesParser::new(completions::SHELLS.names()))]
         shell: Option<String>,
     },
+    /// Serve the agent time-logging tools to an MCP client over stdio
+    Mcp,
 }
 
 /// The skill layer's commands. Re-running `install` is also the update path:
@@ -214,7 +216,8 @@ impl Commands {
     /// `Active` (shell-prompt integration) and `Agent` (the tt-time-logging
     /// hook contract, invoked on every phase begin/touch/end) must stay fast
     /// and silent; `Update` would be a redundant check right before a real
-    /// one; `Skill` runs a child process whose output the notice would split.
+    /// one; `Skill` runs a child process whose output the notice would split;
+    /// `Mcp` owns stdout for protocol frames, so nothing else may print there.
     pub fn wants_update_check(&self) -> bool {
         !matches!(
             self,
@@ -225,6 +228,7 @@ impl Commands {
                 | Commands::Completions { .. }
                 | Commands::Export { .. }
                 | Commands::Import { .. }
+                | Commands::Mcp
         )
     }
 }
