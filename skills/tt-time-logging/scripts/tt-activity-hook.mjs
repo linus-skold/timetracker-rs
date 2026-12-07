@@ -16,6 +16,7 @@
 
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { basename, dirname } from "node:path";
 
 function readStdin() {
   try {
@@ -39,25 +40,39 @@ function projectName(cwd) {
     );
     return null;
   }
+  // A caller's repository-location variables would answer for the wrong repo.
+  const env = { ...process.env };
+  for (const name of [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+  ]) {
+    delete env[name];
+  }
   const gitPath = (flag) => {
     try {
       return execFileSync(
         "git",
         ["rev-parse", "--path-format=absolute", flag],
-        { encoding: "utf8", cwd, stdio: ["ignore", "pipe", "ignore"] },
+        { encoding: "utf8", cwd, env, stdio: ["ignore", "pipe", "ignore"] },
       ).trim();
     } catch {
       return ""; // not a repo, or no git: fall through
     }
   };
-  const lastSegment = (path) => path.split(/[\\/]+/).filter(Boolean).pop() ?? null;
   const common = gitPath("--git-common-dir");
-  const commonParts = common.split(/[\\/]+/).filter(Boolean);
   // A submodule's or bare repo's common dir is not `<repo>/.git`.
-  if (commonParts.length > 1 && commonParts.at(-1) === ".git") {
-    return commonParts.at(-2);
-  }
-  return lastSegment(gitPath("--show-toplevel")) ?? lastSegment(cwd);
+  const mainRepo = common && basename(common) === ".git" ? basename(dirname(common)) : "";
+  // A root has no name: `basename` is empty, so the next rule answers.
+  return (
+    mainRepo ||
+    basename(gitPath("--show-toplevel")) ||
+    basename(cwd) ||
+    null
+  );
 }
 const event = process.argv[2];
 if (!["begin", "end", "subagent", "prompt"].includes(event)) {

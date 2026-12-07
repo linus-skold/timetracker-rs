@@ -215,9 +215,12 @@ rules and the same logged time. All the rules in this file still apply.
 | `open_marks` | `tt agent list`, as JSON |
 
 `phase` is one of the eight phases and `issue` is a number or `"-"`. `project` is
-optional: it defaults to the project rule in Naming. A refused `agent_end` returns an error with `refused: "gap"`, the gap
-and both totals. Call it again with `full`, `trim` or `minutes`, as for `--full`,
-`--trim` or explicit minutes. There is no tool for `item`: use the shell.
+optional: it defaults to the project rule in Naming. `open_marks` with no project
+lists the marks of every project. A refused `agent_end` returns an error with
+`refused: "gap"`, the gap and both totals, and `options`. Call it again with one
+of the `options` (`full` or `trim`), or with explicit `minutes`. `trim` is not
+always offered: it can leave nothing to log. There is no tool for `item`: use the
+shell.
 
 Set it up once with `claude mcp add --scope user tt -- tt mcp`.
 

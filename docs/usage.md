@@ -330,8 +330,13 @@ claude mcp add --scope user tt -- tt mcp
 `ops`. `issue` is a number or `"-"`. `project` is optional. It defaults to
 `$TT_PROJECT` if not empty; else the main repo's directory name, which is right in a
 worktree; else the top-level directory name; else the working directory name. The
-activity hook uses the same rule. A close that the CLI refuses with exit 65 comes back as a tool error with `refused: "gap"`, the gap
-and both totals. Call `agent_end` again with `full`, `trim` or `minutes`. If the entry
+activity hook uses the same rule. `open_marks` with no project lists the marks of
+every project, as `tt agent list` does.
+
+A close that the CLI refuses with exit 65 comes back as a tool error with
+`refused: "gap"`, the gap, both totals and `options`. Call `agent_end` again with
+one of the `options` (`full` or `trim`), or with `minutes`. `trim` is not always
+offered: it can leave nothing to log. If the entry
 is logged but its mark cannot be cleared, the result is a success with
 `mark_cleared: false` and a `next` field. Do not retry the close; call `agent_cancel`.
 

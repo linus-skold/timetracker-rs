@@ -60,9 +60,11 @@ Everything below is detail on those three commands.
 
 ## Naming
 
-- **project** — resolve in order: **`$TT_PROJECT`** if it is set, else the repo
-  directory name `basename $(git rev-parse --show-toplevel)`, else ask. A directory
-  name is a guess that is usually right; `$TT_PROJECT` is a statement, and the two
+- **project** — resolve in order: **`$TT_PROJECT`** if it is set and not empty; else the
+  main repo's directory name, which is right inside a worktree (the parent of
+  `git rev-parse --path-format=absolute --git-common-dir`); else the name of
+  `git rev-parse --show-toplevel`; else the current directory's name. `tt mcp` and the
+  activity hook use this same order. A directory name is a guess that is usually right; `$TT_PROJECT` is a statement, and the two
   diverge for clones renamed on disk, for multi-repo projects, and for monorepos
   whose directory is not what time is billed to. (If the operator uses a per-repo
   environment manager such as `mise` or `direnv`, `$TT_PROJECT` is a natural thing
@@ -199,6 +201,28 @@ directly). The hook scripts are copied into Claude Code's own hooks directory,
 so a machine still holding the old copies gets no automatic beat at all, and
 every mark then expires on the unvouched grace. Until it is re-run the
 per-prompt card also carries no session id, so nothing can pass `--session`.
+
+## MCP tools
+
+When the `tt` MCP server is connected, call its tools instead of the shell
+commands. Each tool does what the command of the same name does, with the same
+rules and the same logged time. All the rules in this file still apply.
+
+| Tool | Same as |
+|---|---|
+| `agent_begin`, `agent_touch`, `agent_end`, `agent_cancel` | `tt agent begin`, `touch`, `end`, `cancel` |
+| `agent_resolve`, `agent_dismiss` | `tt agent resolve`, `dismiss` |
+| `open_marks` | `tt agent list`, as JSON |
+
+`phase` is one of the eight phases and `issue` is a number or `"-"`. `project` is
+optional: it defaults to the project rule in Naming. `open_marks` with no project
+lists the marks of every project. A refused `agent_end` returns an error with
+`refused: "gap"`, the gap and both totals, and `options`. Call it again with one
+of the `options` (`full` or `trim`), or with explicit `minutes`. `trim` is not
+always offered: it can leave nothing to log. There is no tool for `item`: use the
+shell.
+
+Set it up once with `claude mcp add --scope user tt -- tt mcp`.
 
 ## Working in parallel
 
