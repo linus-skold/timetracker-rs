@@ -70,12 +70,18 @@ pub fn recorded_json(recorded: &Recorded) -> Value {
 }
 
 pub fn ended_json(ended: &Ended) -> Value {
-    json!({
+    let mut result = json!({
         "logged": recorded_json(&ended.recorded),
         "mark_cleared": ended.clear_error.is_none(),
         "clear_error": ended.clear_error,
         "warnings": ended.warnings,
-    })
+    });
+    // Not an error: the entry is recorded, and a retry would log it twice.
+    if ended.clear_error.is_some() {
+        result["next"] =
+            json!("Do not retry the close. Call agent_cancel once the mark directory is writable.");
+    }
+    result
 }
 
 /// The data `tt agent list` prints, one object for each open mark.

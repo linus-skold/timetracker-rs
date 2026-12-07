@@ -1,10 +1,8 @@
 //! The server's decisions that need no protocol: input rules and result shapes.
 
-use std::path::Path;
-
 use serde_json::json;
 
-use super::params::{MarkParams, default_project};
+use super::params::MarkParams;
 use super::results::respond;
 use super::*;
 use crate::agent::PHASES;
@@ -28,7 +26,7 @@ fn a_phase_outside_the_vocabulary_is_rejected() {
 
 #[test]
 fn an_issue_is_a_number_or_the_dash() {
-    for issue in [json!(12), json!("-"), json!("12")] {
+    for issue in [json!(12), json!("-"), json!("12"), json!("007")] {
         mark_params(json!({"issue": issue, "phase": "impl"})).expect("a valid issue");
     }
     for issue in [json!("abc"), json!(-3), json!(1.5), json!({}), json!("")] {
@@ -51,25 +49,6 @@ fn the_phase_schema_lists_the_phase_vocabulary() {
         begin.input_schema["properties"]["phase"]["enum"],
         json!(PHASES)
     );
-}
-
-#[test]
-fn the_project_defaults_to_the_env_then_the_directory_name() {
-    let dir = Path::new("/work/timetracker");
-    assert_eq!(
-        default_project(Some("named".into()), Some(dir)).as_deref(),
-        Some("named")
-    );
-    assert_eq!(
-        default_project(None, Some(dir)).as_deref(),
-        Some("timetracker")
-    );
-    assert_eq!(
-        default_project(Some(String::new()), Some(dir)).as_deref(),
-        Some("timetracker"),
-        "an empty $TT_PROJECT is unset"
-    );
-    assert_eq!(default_project(None, None), None);
 }
 
 #[test]
@@ -109,4 +88,35 @@ fn another_stop_is_a_tool_error_with_its_message() {
 
     let failed = respond(Err(Stop::Failed(anyhow::anyhow!("disk full"))));
     assert_eq!(failed.structured_content.unwrap()["error"], "disk full");
+}
+
+#[test]
+fn an_issue_sent_as_text_names_the_same_mark_as_the_number() {
+    let text = mark_params(json!({"issue": "007", "phase": "impl"})).unwrap();
+    let number = mark_params(json!({"issue": 7, "phase": "impl"})).unwrap();
+    assert_eq!(text.issue.as_str(), number.issue.as_str());
+    assert!(mark_params(json!({"issue": "99999999999999999999999", "phase": "impl"})).is_err());
+}
+#[test]
+fn an_uncleared_mark_is_a_success_that_says_not_to_retry() {
+    let recorded = crate::commands::Recorded {
+        description: "x".to_string(),
+        project: Some("demo".to_string()),
+        tags: Vec::new(),
+        duration: chrono::Duration::minutes(5),
+    };
+    let ended = crate::agent::outcome::Ended {
+        recorded,
+        warnings: Vec::new(),
+        clear_error: Some("access denied".to_string()),
+    };
+
+    let result = respond(Ok(super::results::ended_json(&ended)));
+
+    assert_eq!(result.is_error, Some(false));
+    let body = result.structured_content.unwrap();
+    assert_eq!(body["mark_cleared"], false);
+    assert_eq!(body["logged"]["minutes"], 5);
+    let next = body["next"].as_str().unwrap();
+    assert!(next.contains("Do not retry") && next.contains("agent_cancel"));
 }

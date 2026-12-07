@@ -459,14 +459,25 @@ fn item(
 }
 
 /// A minutes argument, or a 64 rejection: `minutes must be a whole number, got '<x>'`.
-/// Stricter than `parse`: no sign, no whitespace, no `+`.
+/// Stricter than `parse`: no sign, no whitespace, no `+`. A count too large to
+/// back-date from now is the same rejection, not an overflow.
 fn parse_whole_minutes(raw: &str) -> Result<i64, Stop> {
     let digits = !raw.is_empty() && raw.bytes().all(|byte| byte.is_ascii_digit());
-    digits.then(|| raw.parse().ok()).flatten().ok_or_else(|| {
-        Stop::bad_request(format!("tt: minutes must be a whole number, got '{raw}'"))
-    })
+    digits
+        .then(|| raw.parse().ok())
+        .flatten()
+        .filter(|&minutes| minutes_fit_in_time(minutes))
+        .ok_or_else(|| {
+            Stop::bad_request(format!("tt: minutes must be a whole number, got '{raw}'"))
+        })
 }
 
+fn minutes_fit_in_time(minutes: i64) -> bool {
+    minutes.checked_mul(60).is_some()
+        && Duration::try_minutes(minutes)
+            .and_then(|span| Local::now().checked_sub_signed(span))
+            .is_some()
+}
 /// The timeline an entry is recorded on. `ended_at` is the mark's last bare
 /// heartbeat for a mark-derived close, `None` where there is no mark timeline.
 struct Span {

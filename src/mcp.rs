@@ -8,6 +8,8 @@ mod results;
 #[cfg(test)]
 mod tests;
 
+use std::sync::Mutex;
+
 use anyhow::Result;
 use rmcp::handler::server::router::tool::ToolRouter;
 use rmcp::handler::server::wrapper::Parameters;
@@ -39,6 +41,25 @@ pub fn run() -> Result<()> {
     served
 }
 
+/// One operation at a time, as when the CLI ran them one by one.
+static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+/// Run a core operation off the async thread, so a held store lock cannot stop the
+/// server reading stdin. The operations are serialised: they were never written to
+/// run side by side in one process.
+async fn blocking(
+    operation: impl FnOnce() -> Result<serde_json::Value, Stop> + Send + 'static,
+) -> CallToolResult {
+    let joined = tokio::task::spawn_blocking(move || {
+        let _turn = ONE_AT_A_TIME
+            .lock()
+            .unwrap_or_else(|held| held.into_inner());
+        operation()
+    })
+    .await;
+    respond(joined.unwrap_or_else(|failed| Err(Stop::from(failed))))
+}
+
 #[derive(Clone)]
 pub struct TtServer {
     tool_router: ToolRouter<Self>,
@@ -58,35 +79,44 @@ impl TtServer {
         description = "Open a time mark for a phase of work, before the work starts. Keeps the start of a mark already open."
     )]
     pub async fn agent_begin(&self, Parameters(params): Parameters<MarkParams>) -> CallToolResult {
-        respond(params.with_mark(|mark| {
-            let phase = phase_name(mark);
-            Ok(begin_json(&phase, operations::begin_mark(mark)?))
-        }))
+        blocking(move || {
+            params.with_mark(|mark| {
+                let phase = phase_name(mark);
+                Ok(begin_json(&phase, operations::begin_mark(mark)?))
+            })
+        })
+        .await
     }
 
     #[tool(
         description = "Record one heartbeat for an open phase, to show the work goes on. Rejected when no mark is open."
     )]
     pub async fn agent_touch(&self, Parameters(params): Parameters<MarkParams>) -> CallToolResult {
-        respond(params.with_mark(|mark| {
-            operations::touch_mark(mark)?;
-            Ok(json!({ "touched": phase_name(mark) }))
-        }))
+        blocking(move || {
+            params.with_mark(|mark| {
+                operations::touch_mark(mark)?;
+                Ok(json!({ "touched": phase_name(mark) }))
+            })
+        })
+        .await
     }
 
     #[tool(
         description = "Close a marked phase and log one entry for it, measured to the last heartbeat. A silence in the heartbeats refuses the close with refused=gap. Then call again with full=true or trim=true, or give the real minutes."
     )]
     pub async fn agent_end(&self, Parameters(params): Parameters<EndParams>) -> CallToolResult {
-        respond(end_phase(params))
+        blocking(move || end_phase(params)).await
     }
 
     #[tool(description = "Drop a phase's mark and heartbeats without logging anything.")]
     pub async fn agent_cancel(&self, Parameters(params): Parameters<MarkParams>) -> CallToolResult {
-        respond(params.with_mark(|mark| {
-            operations::cancel_mark(mark)?;
-            Ok(json!({ "cancelled": phase_name(mark) }))
-        }))
+        blocking(move || {
+            params.with_mark(|mark| {
+                operations::cancel_mark(mark)?;
+                Ok(json!({ "cancelled": phase_name(mark) }))
+            })
+        })
+        .await
     }
 
     #[tool(
@@ -96,7 +126,7 @@ impl TtServer {
         &self,
         Parameters(params): Parameters<ResolveParams>,
     ) -> CallToolResult {
-        respond(resolve_row(params))
+        blocking(move || resolve_row(params)).await
     }
 
     #[tool(
@@ -106,7 +136,7 @@ impl TtServer {
         &self,
         Parameters(params): Parameters<DismissParams>,
     ) -> CallToolResult {
-        respond(dismiss_span(params))
+        blocking(move || dismiss_span(params)).await
     }
 
     #[tool(
@@ -116,8 +146,11 @@ impl TtServer {
         &self,
         Parameters(params): Parameters<OpenMarksParams>,
     ) -> CallToolResult {
-        let leases = operations::open_leases_of(params.project.as_deref());
-        respond(Ok(marks_json(&leases)))
+        blocking(move || {
+            let leases = operations::open_leases_of(params.project.as_deref());
+            Ok(marks_json(&leases))
+        })
+        .await
     }
 }
 

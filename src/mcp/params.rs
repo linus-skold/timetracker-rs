@@ -2,7 +2,6 @@
 //! the arguments are read, so no tool body ever sees a bad phase or issue.
 
 use std::borrow::Cow;
-use std::path::Path;
 
 use schemars::{JsonSchema, Schema, SchemaGenerator, json_schema};
 use serde::{Deserialize, Deserializer, de};
@@ -75,7 +74,12 @@ impl<'de> Deserialize<'de> for Issue {
         match RawIssue::deserialize(deserializer) {
             Ok(RawIssue::Number(number)) => Ok(Issue(number.to_string())),
             // A client may send the number as text.
-            Ok(RawIssue::Text(text)) if text == "-" || is_number(&text) => Ok(Issue(text)),
+            Ok(RawIssue::Text(text)) if text == "-" => Ok(Issue(text)),
+            // Normalised, so "007" and 7 address one mark.
+            Ok(RawIssue::Text(text)) if is_number(&text) => match text.parse::<u64>() {
+                Ok(number) => Ok(Issue(number.to_string())),
+                Err(_) => Err(de::Error::custom("issue number is too large")),
+            },
             _ => Err(de::Error::custom(
                 "issue must be an issue number, or \"-\" for work with no issue",
             )),
@@ -107,35 +111,22 @@ impl JsonSchema for Issue {
     }
 }
 
-/// The project every tool defaults to: `$TT_PROJECT`, else the directory name of
-/// the server's working directory. The skill states the same rule for the CLI.
-pub fn default_project(env: Option<String>, working_dir: Option<&Path>) -> Option<String> {
-    let from_env = env.filter(|project| !project.is_empty());
-    from_env.or_else(|| {
-        working_dir?
-            .file_name()
-            .map(|name| name.to_string_lossy().into_owned())
-    })
-}
-
-/// `project` as given, or the default.
+/// `project` as given, or the shared default (see [`crate::project`]).
 pub fn project_or_default(project: Option<&str>) -> Result<String, Stop> {
     if let Some(project) = project.filter(|project| !project.is_empty()) {
         return Ok(project.to_string());
     }
-    let working_dir = std::env::current_dir().ok();
-    default_project(std::env::var("TT_PROJECT").ok(), working_dir.as_deref()).ok_or_else(|| {
+    crate::project::default_project().ok_or_else(|| {
         Stop::bad_request(
             "tt: no project given, $TT_PROJECT is unset and the working directory has no name"
                 .to_string(),
         )
     })
 }
-
 /// The mark a tool addresses.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct MarkParams {
-    /// Project name. Default: $TT_PROJECT, else the server's working directory name.
+    /// Project name. Default: $TT_PROJECT, else the repo name, else the working directory name.
     pub project: Option<String>,
     pub issue: Issue,
     pub phase: Phase,
@@ -197,7 +188,7 @@ pub struct ResolveParams {
 pub struct DismissParams {
     /// The activity session the stretch belongs to.
     pub session: String,
-    /// Project name. Default: $TT_PROJECT, else the server's working directory name.
+    /// Project name. Default: $TT_PROJECT, else the repo name, else the working directory name.
     pub project: Option<String>,
     /// Start of the stretch, in epoch seconds.
     pub start: i64,

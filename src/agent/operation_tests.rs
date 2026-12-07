@@ -141,3 +141,36 @@ fn cancel_drops_the_mark_and_logs_nothing() {
     assert!(marks::open_marks().is_empty());
     assert_eq!(entry_count(), 0);
 }
+
+#[test]
+fn minutes_too_large_to_back_date_are_rejected_not_overflowed() {
+    let _guard = storage::env_guard();
+    storage::env_sandbox("agent-ops-overflow");
+
+    for raw in [
+        "9223372036854775807",
+        "153722867280912931",
+        "99999999999999999999",
+    ] {
+        match end_mark(MARK, close("x", Some(raw), false)) {
+            Err(Stop::Rejected { code, .. }) => assert_eq!(code, 64, "{raw}"),
+            _ => panic!("{raw} must be rejected"),
+        }
+    }
+    assert_eq!(entry_count(), 0);
+}
+#[test]
+fn a_mark_that_cannot_be_cleared_still_returns_the_recorded_entry() {
+    let _guard = storage::env_guard();
+    storage::env_sandbox("agent-ops-uncleared");
+    let dir = marks::mark_dir().expect("a mark dir");
+    // A directory where the beats file belongs: removing it as a file fails.
+    fs::create_dir_all(marks::beats_path(&dir, &marks::mark_key(MARK))).unwrap();
+
+    let ended = end_mark(MARK, close("x", Some("5"), false))
+        .ok()
+        .expect("the entry is recorded");
+
+    assert!(ended.clear_error.is_some());
+    assert_eq!(entry_count(), 1);
+}

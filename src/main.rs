@@ -16,6 +16,7 @@ mod marks;
 mod mcp;
 mod naming;
 mod paths;
+mod project;
 mod report;
 mod skill;
 mod storage;
