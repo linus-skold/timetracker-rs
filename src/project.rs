@@ -42,9 +42,24 @@ fn directory_name(dir: &Path) -> Option<String> {
     (!name.is_empty()).then_some(name)
 }
 
+/// The variables that point git at a repository. A caller's value (a git hook sets
+/// them) would answer for the wrong repo, so no git call here inherits them.
+pub const REPO_LOCATION_VARS: [&str; 6] = [
+    "GIT_DIR",
+    "GIT_WORK_TREE",
+    "GIT_COMMON_DIR",
+    "GIT_INDEX_FILE",
+    "GIT_OBJECT_DIRECTORY",
+    "GIT_ALTERNATE_OBJECT_DIRECTORIES",
+];
+
 /// One `git rev-parse` path answer. Any git failure is `None`: the caller falls through.
 fn git_path(dir: &Path, flag: &str) -> Option<std::path::PathBuf> {
-    let output = Command::new("git")
+    let mut command = Command::new("git");
+    for var in REPO_LOCATION_VARS {
+        command.env_remove(var);
+    }
+    let output = command
         .args(["rev-parse", "--path-format=absolute", flag])
         .current_dir(dir)
         .stderr(std::process::Stdio::null())

@@ -1,11 +1,39 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::atomic::{AtomicU32, Ordering};
 
-use super::project_in;
+use super::{REPO_LOCATION_VARS, project_in};
+
+/// A unique scratch directory, removed when the test ends.
+struct Scratch(PathBuf);
+
+impl Scratch {
+    fn new(case: &str) -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let unique = format!(
+            "tt-project-test-{case}-{}-{}",
+            std::process::id(),
+            NEXT.fetch_add(1, Ordering::Relaxed)
+        );
+        let root = std::env::temp_dir().join(unique);
+        fs::create_dir_all(&root).unwrap();
+        Scratch(root)
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
 
 fn git(dir: &Path, args: &[&str]) {
-    let status = Command::new("git")
+    let mut command = Command::new("git");
+    for var in REPO_LOCATION_VARS {
+        command.env_remove(var);
+    }
+    let status = command
         .args(["-c", "user.name=t", "-c", "user.email=t@example.com"])
         .args(args)
         .current_dir(dir)
@@ -16,20 +44,19 @@ fn git(dir: &Path, args: &[&str]) {
     assert!(status.success(), "git {args:?}");
 }
 
-/// A scratch directory holding a repo named `name` with one commit.
-fn repo(case: &str, name: &str) -> (PathBuf, PathBuf) {
-    let root = std::env::temp_dir().join(format!("tt-project-test-{case}"));
-    let _ = fs::remove_dir_all(&root);
-    let main = root.join(name);
+/// A repo named `the-repo` with one commit, under a scratch root.
+fn repo(case: &str) -> (Scratch, PathBuf) {
+    let scratch = Scratch::new(case);
+    let main = scratch.0.join("the-repo");
     fs::create_dir_all(&main).unwrap();
     git(&main, &["init", "-q"]);
     git(&main, &["commit", "-q", "--allow-empty", "-m", "first"]);
-    (root, main)
+    (scratch, main)
 }
 
 #[test]
 fn the_env_project_wins_over_the_repo() {
-    let (_root, main) = repo("env", "the-repo");
+    let (_scratch, main) = repo("env");
     assert_eq!(
         project_in(Some("billed".into()), Some(&main)).as_deref(),
         Some("billed")
@@ -38,7 +65,7 @@ fn the_env_project_wins_over_the_repo() {
 
 #[test]
 fn an_empty_env_project_is_unset() {
-    let (_root, main) = repo("empty-env", "the-repo");
+    let (_scratch, main) = repo("empty-env");
     assert_eq!(
         project_in(Some(String::new()), Some(&main)).as_deref(),
         Some("the-repo")
@@ -47,7 +74,7 @@ fn an_empty_env_project_is_unset() {
 
 #[test]
 fn a_subdirectory_resolves_to_the_repo_name() {
-    let (_root, main) = repo("subdir", "the-repo");
+    let (_scratch, main) = repo("subdir");
     let sub = main.join("src").join("deep");
     fs::create_dir_all(&sub).unwrap();
     assert_eq!(project_in(None, Some(&sub)).as_deref(), Some("the-repo"));
@@ -55,20 +82,18 @@ fn a_subdirectory_resolves_to_the_repo_name() {
 
 #[test]
 fn a_worktree_resolves_to_the_main_repo_name() {
-    let (root, main) = repo("worktree", "the-repo");
-    let tree = root.join("feat-something");
+    let (scratch, main) = repo("worktree");
+    let tree = scratch.0.join("feat-something");
     git(&main, &["worktree", "add", "-q", tree.to_str().unwrap()]);
     assert_eq!(project_in(None, Some(&tree)).as_deref(), Some("the-repo"));
 }
 
 #[test]
 fn a_directory_outside_git_resolves_to_its_own_name() {
-    let root = std::env::temp_dir()
-        .join("tt-project-test-plain")
-        .join("plain-dir");
-    let _ = fs::remove_dir_all(&root);
-    fs::create_dir_all(&root).unwrap();
-    assert_eq!(project_in(None, Some(&root)).as_deref(), Some("plain-dir"));
+    let scratch = Scratch::new("plain");
+    let plain = scratch.0.join("plain-dir");
+    fs::create_dir_all(&plain).unwrap();
+    assert_eq!(project_in(None, Some(&plain)).as_deref(), Some("plain-dir"));
 }
 
 #[test]

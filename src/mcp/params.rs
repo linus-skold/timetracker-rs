@@ -74,12 +74,8 @@ impl<'de> Deserialize<'de> for Issue {
         match RawIssue::deserialize(deserializer) {
             Ok(RawIssue::Number(number)) => Ok(Issue(number.to_string())),
             // A client may send the number as text.
-            Ok(RawIssue::Text(text)) if text == "-" => Ok(Issue(text)),
-            // Normalised, so "007" and 7 address one mark.
-            Ok(RawIssue::Text(text)) if is_number(&text) => match text.parse::<u64>() {
-                Ok(number) => Ok(Issue(number.to_string())),
-                Err(_) => Err(de::Error::custom("issue number is too large")),
-            },
+            // As given: the CLI builds its mark key from the same text.
+            Ok(RawIssue::Text(text)) if text == "-" || is_number(&text) => Ok(Issue(text)),
             _ => Err(de::Error::custom(
                 "issue must be an issue number, or \"-\" for work with no issue",
             )),

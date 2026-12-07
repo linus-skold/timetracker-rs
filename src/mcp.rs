@@ -36,6 +36,12 @@ pub fn run() -> Result<()> {
         service.waiting().await?;
         anyhow::Ok(())
     });
+    // An operation that began must finish: its entry may be half written otherwise.
+    drop(
+        ONE_AT_A_TIME
+            .lock()
+            .unwrap_or_else(|held| held.into_inner()),
+    );
     // A read of stdin cannot be cancelled; do not wait for it.
     runtime.shutdown_background();
     served

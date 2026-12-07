@@ -91,11 +91,11 @@ fn another_stop_is_a_tool_error_with_its_message() {
 }
 
 #[test]
-fn an_issue_sent_as_text_names_the_same_mark_as_the_number() {
+fn an_issue_is_kept_as_given_so_the_mark_key_matches_the_cli() {
     let text = mark_params(json!({"issue": "007", "phase": "impl"})).unwrap();
     let number = mark_params(json!({"issue": 7, "phase": "impl"})).unwrap();
-    assert_eq!(text.issue.as_str(), number.issue.as_str());
-    assert!(mark_params(json!({"issue": "99999999999999999999999", "phase": "impl"})).is_err());
+    assert_eq!(text.issue.as_str(), "007");
+    assert_eq!(number.issue.as_str(), "7");
 }
 #[test]
 fn an_uncleared_mark_is_a_success_that_says_not_to_retry() {

@@ -446,13 +446,15 @@ fn item(
         )
         .finish_cli());
     };
-    let minutes = parse_whole_minutes(minutes).map_err(Stop::finish_cli)?;
+    let minutes = parse_whole_minutes(minutes)
+        .and_then(|minutes| rounded_minutes(minutes, round_minutes()))
+        .map_err(Stop::finish_cli)?;
     commands::log(log_request(
         project,
         issue,
         phase,
         summary,
-        round_to(minutes, round_minutes()),
+        minutes,
         Span::unmarked(),
         data,
     ))
@@ -470,6 +472,18 @@ fn parse_whole_minutes(raw: &str) -> Result<i64, Stop> {
         .ok_or_else(|| {
             Stop::bad_request(format!("tt: minutes must be a whole number, got '{raw}'"))
         })
+}
+
+/// `minutes` rounded up to the `agent.round_minutes` step. The step can carry a
+/// count that fit past the back-date limit, so it is checked again.
+fn rounded_minutes(minutes: i64, step: i64) -> Result<i64, Stop> {
+    let rounded = round_to(minutes, step);
+    if minutes_fit_in_time(rounded) {
+        return Ok(rounded);
+    }
+    Err(Stop::bad_request(format!(
+        "tt: {minutes} minutes rounded up to a step of {step} is too large to log"
+    )))
 }
 
 fn minutes_fit_in_time(minutes: i64) -> bool {

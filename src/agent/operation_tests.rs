@@ -174,3 +174,33 @@ fn a_mark_that_cannot_be_cleared_still_returns_the_recorded_entry() {
     assert!(ended.clear_error.is_some());
     assert_eq!(entry_count(), 1);
 }
+
+#[test]
+fn rounding_up_past_the_back_date_limit_is_rejected() {
+    assert_eq!(super::rounded_minutes(5, 15).ok(), Some(15));
+    match super::rounded_minutes(1, i64::MAX / 100) {
+        Err(Stop::Rejected { code, .. }) => assert_eq!(code, 64),
+        _ => panic!("a rounded count past the limit must be rejected"),
+    }
+}
+
+#[test]
+fn trim_over_a_span_that_is_all_gap_is_rejected_and_keeps_the_mark() {
+    let _guard = storage::env_guard();
+    storage::env_sandbox("agent-ops-trim-all-gap");
+    // No beat at all: the whole span is one flagged silence.
+    write_mark(audit::thresholds().unvouched + 10, &[]);
+    let mut request = close("x", None, false);
+    request.trim = true;
+
+    match end_mark(MARK, request) {
+        Err(Stop::Rejected { code, lines }) => {
+            assert_eq!(code, 64);
+            assert!(lines[0].contains("--trim would log 0m"), "{lines:?}");
+        }
+        _ => panic!("a trim that leaves nothing must be rejected"),
+    }
+
+    assert_eq!(entry_count(), 0);
+    assert_eq!(marks::open_marks().len(), 1, "the mark stays open");
+}

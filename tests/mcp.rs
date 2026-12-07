@@ -88,29 +88,32 @@ fn the_tool_list_has_the_seven_tools_and_the_phase_enum() {
 #[test]
 fn begin_then_end_logs_one_entry() {
     let case = Case::new("mcp-roundtrip");
-    let replies = serve(
+    // One server run for each call: each reply is in before the next call goes out.
+    let begun = serve(
         &case,
         &[],
-        vec![
-            call(
-                2,
-                "agent_begin",
-                json!({"project": "demo", "issue": 7, "phase": "impl"}),
-            ),
-            call(3, "open_marks", json!({})),
-            call(
-                4,
-                "agent_end",
-                json!({"project": "demo", "issue": 7, "phase": "impl",
-                    "summary": "wired the server", "minutes": 5}),
-            ),
-        ],
+        vec![call(
+            2,
+            "agent_begin",
+            json!({"project": "demo", "issue": 7, "phase": "impl"}),
+        )],
+    );
+    let listed = serve(&case, &[], vec![call(2, "open_marks", json!({}))]);
+    let closed = serve(
+        &case,
+        &[],
+        vec![call(
+            2,
+            "agent_end",
+            json!({"project": "demo", "issue": 7, "phase": "impl",
+                "summary": "wired the server", "minutes": 5}),
+        )],
     );
 
-    assert_eq!(reply(&replies, 2)["result"]["isError"], false);
-    let marks = &reply(&replies, 3)["result"]["structuredContent"]["marks"];
+    assert_eq!(reply(&begun, 2)["result"]["isError"], false);
+    let marks = &reply(&listed, 2)["result"]["structuredContent"]["marks"];
     assert_eq!(marks[0]["label"], "demo/7 impl");
-    let ended = &reply(&replies, 4)["result"];
+    let ended = &reply(&closed, 2)["result"];
     assert_eq!(ended["isError"], false);
     assert_eq!(ended["structuredContent"]["logged"]["minutes"], 5);
 
@@ -161,13 +164,11 @@ fn a_gap_refusal_is_a_structured_tool_error_and_full_then_logs() {
         call(id, "agent_end", arguments)
     };
 
-    let replies = serve(
-        &case,
-        &[],
-        vec![end(2, json!({})), end(3, json!({"full": true}))],
-    );
+    // Separate runs: the second call must see the mark the first one left open.
+    let first = serve(&case, &[], vec![end(2, json!({}))]);
+    let second = serve(&case, &[], vec![end(2, json!({"full": true}))]);
 
-    let refused = &reply(&replies, 2)["result"];
+    let refused = &reply(&first, 2)["result"];
     assert_eq!(refused["isError"], true);
     let body = &refused["structuredContent"];
     assert_eq!(body["refused"], "gap");
@@ -176,7 +177,7 @@ fn a_gap_refusal_is_a_structured_tool_error_and_full_then_logs() {
     assert_eq!(body["trimmed_minutes"], 1);
     assert_eq!(body["options"], json!(["full", "trim"]));
 
-    let logged = &reply(&replies, 3)["result"];
+    let logged = &reply(&second, 2)["result"];
     assert_eq!(logged["isError"], false);
     assert_eq!(logged["structuredContent"]["logged"]["minutes"], 150);
     assert_eq!(case.store().entries.len(), 1, "only the full close logs");

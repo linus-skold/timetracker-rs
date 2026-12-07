@@ -10,7 +10,7 @@ use crate::tracker::IdleInterval;
 use super::outcome::{Ended, GapRefusal, Stop};
 use super::{
     Span, instant, log_request, mark_dir, parse_whole_minutes, phase_name, round_minutes, round_to,
-    stamp_label, stamp_session, unfinished_close,
+    rounded_minutes, stamp_label, stamp_session, unfinished_close,
 };
 
 /// Everything `tt agent end` closes a phase with apart from the phase itself, so the
@@ -116,6 +116,13 @@ pub fn end_mark(mark: MarkRef, close: Close) -> Result<Ended, Stop> {
                 if full {
                     measured
                 } else if trim {
+                    if trimmed == 0 {
+                        // Nothing would be logged: the mark stays open, nothing is written.
+                        return Err(Stop::bad_request(format!(
+                            "tt: --trim would log 0m, the gaps cover all of {}m — use --full or pass the real minutes",
+                            measured
+                        )));
+                    }
                     // The measured span, not `trimmed`: `split_at_idle` cuts the same gaps.
                     split_at_idle = true;
                     remainder = gaps.clone();
@@ -134,12 +141,13 @@ pub fn end_mark(mark: MarkRef, close: Close) -> Result<Ended, Stop> {
 
     // The gate writes the sentinel inside the store lock, before the entry, so a
     // concurrent closer logs nothing and a failure here logs nothing.
+    let logged_minutes = rounded_minutes(minutes, step)?;
     let request = log_request(
         mark.project,
         mark.issue,
         mark.phase,
         summary,
-        round_to(minutes, step),
+        logged_minutes,
         Span {
             idle,
             trim: split_at_idle,
