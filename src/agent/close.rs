@@ -113,18 +113,12 @@ pub fn end_mark(mark: MarkRef, close: Close) -> Result<Ended, Stop> {
                 let silent: i64 = gaps.iter().map(|(from, to)| (to - from) / 60).sum();
                 let trimmed = (measured - silent).max(0);
 
+                let trim_offered = trim_leaves_work(marked.started, entry_start, ended, &idle)?;
+
                 if full {
                     measured
                 } else if trim {
-                    // The spans the recorder would store, in seconds: whole minutes
-                    // hide a sub-minute remainder.
-                    if crate::tracker::trim_spans_within(
-                        instant(entry_start)?,
-                        instant(ended)?,
-                        &idle,
-                    )
-                    .is_empty()
-                    {
+                    if !trim_offered {
                         // Nothing would be logged: the mark stays open, nothing is written.
                         return Err(Stop::bad_request(format!(
                             "tt: --trim would log 0s, the gaps cover all of the {measured}m span — use --full or pass the real minutes"
@@ -140,6 +134,7 @@ pub fn end_mark(mark: MarkRef, close: Close) -> Result<Ended, Stop> {
                         &gaps,
                         measured,
                         trimmed,
+                        trim_offered,
                     )));
                 }
             }
@@ -179,6 +174,23 @@ pub fn end_mark(mark: MarkRef, close: Close) -> Result<Ended, Stop> {
         warnings,
         clear_error,
     })
+}
+
+/// Whether a trim records time **inside the mark**, judged in seconds. Whole minutes
+/// hide a sub-minute remainder, and the rounding step can pad the entry before the
+/// mark, which is no work. The guard and the refusal's options both ask this.
+fn trim_leaves_work(
+    mark_start: i64,
+    entry_start: i64,
+    ended: i64,
+    idle: &[IdleInterval],
+) -> anyhow::Result<bool> {
+    let spans = crate::tracker::trim_spans_within(
+        instant(entry_start.max(mark_start))?,
+        instant(ended)?,
+        idle,
+    );
+    Ok(!spans.is_empty())
 }
 
 /// Why the gate let no entry through.

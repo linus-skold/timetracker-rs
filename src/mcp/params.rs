@@ -107,23 +107,21 @@ impl JsonSchema for Issue {
     }
 }
 
-/// `project` as given, or the shared default (see [`crate::project`]).
-pub fn project_or_default(project: Option<&str>) -> Result<String, Stop> {
-    if let Some(project) = project.filter(|project| !project.is_empty()) {
-        return Ok(project.to_string());
+/// `project` must be named: the server cannot know which project time belongs to.
+pub fn named_project(project: &str) -> Result<&str, Stop> {
+    match project {
+        "" => Err(Stop::bad_request(
+            "tt: project must not be empty, name it by the Naming rule".to_string(),
+        )),
+        project => Ok(project),
     }
-    crate::project::default_project().ok_or_else(|| {
-        Stop::bad_request(
-            "tt: no project given, $TT_PROJECT is unset and the working directory has no name"
-                .to_string(),
-        )
-    })
 }
 /// The mark a tool addresses.
 #[derive(Debug, Deserialize, JsonSchema)]
 pub struct MarkParams {
-    /// Project name. Default: $TT_PROJECT, else the repo name, else the working directory name.
-    pub project: Option<String>,
+    /// The project this time belongs to. Name it by the Naming rule: $TT_PROJECT, else the
+    /// main repo name.
+    pub project: String,
     pub issue: Issue,
     pub phase: Phase,
     /// One subagent's label on this phase. It addresses a mark of its own, so parallel
@@ -137,9 +135,8 @@ impl MarkParams {
         &self,
         operation: impl FnOnce(MarkRef) -> Result<T, Stop>,
     ) -> Result<T, Stop> {
-        let project = project_or_default(self.project.as_deref())?;
         operation(MarkRef {
-            project: &project,
+            project: named_project(&self.project)?,
             issue: &self.issue.0,
             phase: &self.phase.0,
             agent: self.agent.as_deref(),
@@ -184,8 +181,9 @@ pub struct ResolveParams {
 pub struct DismissParams {
     /// The activity session the stretch belongs to.
     pub session: String,
-    /// Project name. Default: $TT_PROJECT, else the repo name, else the working directory name.
-    pub project: Option<String>,
+    /// The project this time belongs to. Name it by the Naming rule: $TT_PROJECT, else the
+    /// main repo name.
+    pub project: String,
     /// Start of the stretch, in epoch seconds.
     pub start: i64,
     /// End of the stretch, in epoch seconds. It must come after the start.

@@ -184,13 +184,10 @@ fn rounding_up_past_the_back_date_limit_is_rejected() {
     }
 }
 
-#[test]
-fn trim_keeps_a_sub_minute_remainder_and_logs_it() {
-    let _guard = storage::env_guard();
-    storage::env_sandbox("agent-ops-trim-remainder");
+/// A flagged silence from the start to the first beat, then 30 s to the last
+/// beat: whole minutes floor the remainder to 0, the recorder stores 30 s.
+fn write_mark_with_a_30_second_remainder() {
     let gap = audit::thresholds().gap;
-    // A flagged silence from the start to the first beat, then 30 s to the last
-    // beat: whole minutes floor the remainder to 0, the recorder stores 30 s.
     let first_beat = (gap + 20) * 60;
     write_mark(gap + 30, &[]);
     let dir = marks::mark_dir().expect("a mark dir");
@@ -205,6 +202,13 @@ fn trim_keeps_a_sub_minute_remainder_and_logs_it() {
         format!("{}\n{}\n", start + first_beat, start + first_beat + 30),
     )
     .unwrap();
+}
+
+#[test]
+fn trim_keeps_a_sub_minute_remainder_and_logs_it() {
+    let _guard = storage::env_guard();
+    storage::env_sandbox("agent-ops-trim-remainder");
+    write_mark_with_a_30_second_remainder();
     let mut request = close("x", None, false);
     request.trim = true;
 
@@ -214,6 +218,44 @@ fn trim_keeps_a_sub_minute_remainder_and_logs_it() {
 
     assert_eq!(entry_count(), 1);
     assert_eq!(ended.recorded.duration.num_seconds(), 30);
+}
+
+#[test]
+fn the_refusal_offers_trim_when_a_sub_minute_remainder_survives() {
+    let _guard = storage::env_guard();
+    storage::env_sandbox("agent-ops-refusal-remainder");
+    write_mark_with_a_30_second_remainder();
+
+    let Err(Stop::Refused(refusal)) = end_mark(MARK, close("x", None, false)) else {
+        panic!("a close over a flagged gap must be refused");
+    };
+
+    assert_eq!(refusal.trimmed_minutes, 0, "whole minutes see nothing");
+    assert!(refusal.trim_offered, "seconds see 30 s");
+    assert!(refusal.lines()[1].contains("--trim logs under 1m"));
+}
+
+#[test]
+fn rounding_padding_before_the_mark_is_not_work_a_trim_can_keep() {
+    let _guard = storage::env_guard();
+    let dir = storage::env_sandbox("agent-ops-trim-padding");
+    fs::write(dir.join("config.toml"), "[agent]\nround_minutes = 15\n").unwrap();
+    // No beat: 130 minutes is one flagged silence, and 135 rounded starts 5 before the mark.
+    write_mark(130, &[]);
+    let mut trimming = close("x", None, false);
+    trimming.trim = true;
+
+    match end_mark(MARK, trimming) {
+        Err(Stop::Rejected { code, .. }) => assert_eq!(code, 64),
+        _ => panic!("a trim with only padding left must be rejected"),
+    }
+    let Err(Stop::Refused(refusal)) = end_mark(MARK, close("x", None, false)) else {
+        panic!("the plain close is refused");
+    };
+
+    assert!(!refusal.trim_offered, "trim is not offered either");
+    assert_eq!(entry_count(), 0);
+    assert_eq!(marks::open_marks().len(), 1, "the mark stays open");
 }
 #[test]
 fn trim_over_a_span_that_is_all_gap_is_rejected_and_keeps_the_mark() {

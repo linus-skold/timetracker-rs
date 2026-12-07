@@ -184,8 +184,8 @@ fn a_gap_refusal_is_a_structured_tool_error_and_full_then_logs() {
 }
 
 #[test]
-fn the_project_defaults_to_tt_project() {
-    let case = Case::new("mcp-default-project");
+fn a_mark_tool_without_a_project_is_rejected() {
+    let case = Case::new("mcp-no-project");
     let replies = serve(
         &case,
         &[("TT_PROJECT", "from-env")],
@@ -196,7 +196,11 @@ fn the_project_defaults_to_tt_project() {
         )],
     );
 
-    let began = &reply(&replies, 2)["result"]["structuredContent"];
-    assert_eq!(began["phase"], "from-env/- plan");
-    assert_eq!(case.mark_count(), 1);
+    let rejected = reply(&replies, 2);
+    assert!(rejected.to_string().contains("project"), "{rejected}");
+    assert_eq!(
+        case.mark_count(),
+        0,
+        "$TT_PROJECT is not read by the server"
+    );
 }

@@ -35,8 +35,14 @@ impl Stop {
     /// The message an MCP client reads: every line, as the CLI prints them.
     pub fn message(&self) -> String {
         match self {
-            Stop::Refused(refusal) => refusal.lines().join("\n"),
-            Stop::Rejected { lines, .. } => lines.join("\n"),
+            Stop::Refused(refusal) => refusal.lines().join(
+                "
+",
+            ),
+            Stop::Rejected { lines, .. } => lines.join(
+                "
+",
+            ),
             Stop::Failed(error) => format!("{error:#}"),
         }
     }
@@ -87,11 +93,19 @@ pub struct GapRefusal {
     pub gap_to: i64,
     pub measured_minutes: i64,
     pub trimmed_minutes: i64,
+    /// Whether `trim` would record time inside the mark. One rule with the close's own guard.
+    pub trim_offered: bool,
 }
 
 impl GapRefusal {
     /// The worst of `gaps`; the **first** of two equal holes.
-    pub fn new(phase: String, gaps: &[(i64, i64)], measured: i64, trimmed: i64) -> Self {
+    pub fn new(
+        phase: String,
+        gaps: &[(i64, i64)],
+        measured: i64,
+        trimmed: i64,
+        trim_offered: bool,
+    ) -> Self {
         let mut worst = (0, 0, 0);
         for &(from, to) in gaps {
             let minutes = (to - from) / 60;
@@ -106,16 +120,18 @@ impl GapRefusal {
             gap_to: worst.2,
             measured_minutes: measured,
             trimmed_minutes: trimmed,
+            trim_offered,
         }
     }
 
     /// The lines the CLI prints on stderr.
     pub fn lines(&self) -> Vec<String> {
         let measured = self.measured_minutes;
-        // A zero trim means the holes cover the span: offer the explicit minutes alone.
-        let offer = match self.trimmed_minutes {
-            0 => format!("tt: --full logs {measured}m"),
-            trimmed => format!("tt: --full logs {measured}m, --trim logs {trimmed}m"),
+        // Time inside the mark that survives a trim; under a minute reads as such.
+        let offer = match (self.trim_offered, self.trimmed_minutes) {
+            (false, _) => format!("tt: --full logs {measured}m"),
+            (true, 0) => format!("tt: --full logs {measured}m, --trim logs under 1m"),
+            (true, trimmed) => format!("tt: --full logs {measured}m, --trim logs {trimmed}m"),
         };
         vec![
             format!(

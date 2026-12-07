@@ -219,9 +219,9 @@ fn resolve_row(params: ResolveParams) -> Result<serde_json::Value, Stop> {
 }
 
 fn dismiss_span(params: DismissParams) -> Result<serde_json::Value, Stop> {
-    let project = params::project_or_default(params.project.as_deref())?;
+    let project = params::named_project(&params.project)?;
     let span = params.span()?;
-    operations::dismiss_span(&params.session, &project, &span, params.reason.as_deref())?;
+    operations::dismiss_span(&params.session, project, &span, params.reason.as_deref())?;
     Ok(json!({
         "dismissed": {
             "project": project,

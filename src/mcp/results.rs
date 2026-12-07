@@ -29,10 +29,10 @@ fn stop_json(stop: &Stop) -> Value {
 
 /// The gap refusal, with what the caller may do about it.
 fn refusal_json(refusal: &GapRefusal) -> Value {
-    // A zero trim means the holes cover the span: `trim` would log nothing.
-    let options = match refusal.trimmed_minutes {
-        0 => vec!["full"],
-        _ => vec!["full", "trim"],
+    // The close's own rule: `trim` is offered only when it would log time.
+    let options = match refusal.trim_offered {
+        true => vec!["full", "trim"],
+        false => vec!["full"],
     };
     json!({
         "refused": "gap",

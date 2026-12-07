@@ -15,9 +15,9 @@ fn mark_params(value: serde_json::Value) -> Result<MarkParams, serde_json::Error
 #[test]
 fn a_phase_outside_the_vocabulary_is_rejected() {
     for phase in PHASES {
-        mark_params(json!({"issue": 1, "phase": phase})).expect(phase);
+        mark_params(json!({"project": "demo", "issue": 1, "phase": phase})).expect(phase);
     }
-    let error = mark_params(json!({"issue": 1, "phase": "coding"})).unwrap_err();
+    let error = mark_params(json!({"project": "demo", "issue": 1, "phase": "coding"})).unwrap_err();
     assert!(
         error.to_string().contains("phase must be one of"),
         "{error}"
@@ -27,11 +27,12 @@ fn a_phase_outside_the_vocabulary_is_rejected() {
 #[test]
 fn an_issue_is_a_number_or_the_dash() {
     for issue in [json!(12), json!("-"), json!("12"), json!("007")] {
-        mark_params(json!({"issue": issue, "phase": "impl"})).expect("a valid issue");
+        mark_params(json!({"project": "demo", "issue": issue, "phase": "impl"}))
+            .expect("a valid issue");
     }
     for issue in [json!("abc"), json!(-3), json!(1.5), json!({}), json!("")] {
         assert!(
-            mark_params(json!({"issue": issue, "phase": "impl"})).is_err(),
+            mark_params(json!({"project": "demo", "issue": issue, "phase": "impl"})).is_err(),
             "{issue}"
         );
     }
@@ -54,7 +55,7 @@ fn the_phase_schema_lists_the_phase_vocabulary() {
 #[test]
 fn a_gap_refusal_is_a_structured_error() {
     let gaps = [(0, 50 * 60), (60 * 60, 90 * 60)];
-    let refusal = GapRefusal::new("demo/7 impl".to_string(), &gaps, 100, 20);
+    let refusal = GapRefusal::new("demo/7 impl".to_string(), &gaps, 100, 20, true);
 
     let result = respond(Err(Stop::Refused(refusal)));
 
@@ -69,7 +70,7 @@ fn a_gap_refusal_is_a_structured_error() {
 
 #[test]
 fn a_trim_that_would_log_nothing_is_not_offered() {
-    let refusal = GapRefusal::new("demo/7 impl".to_string(), &[(0, 3600)], 60, 0);
+    let refusal = GapRefusal::new("demo/7 impl".to_string(), &[(0, 3600)], 60, 0, false);
 
     let body = respond(Err(Stop::Refused(refusal)))
         .structured_content
@@ -92,8 +93,8 @@ fn another_stop_is_a_tool_error_with_its_message() {
 
 #[test]
 fn an_issue_is_kept_as_given_so_the_mark_key_matches_the_cli() {
-    let text = mark_params(json!({"issue": "007", "phase": "impl"})).unwrap();
-    let number = mark_params(json!({"issue": 7, "phase": "impl"})).unwrap();
+    let text = mark_params(json!({"project": "demo", "issue": "007", "phase": "impl"})).unwrap();
+    let number = mark_params(json!({"project": "demo", "issue": 7, "phase": "impl"})).unwrap();
     assert_eq!(text.issue.as_str(), "007");
     assert_eq!(number.issue.as_str(), "7");
 }
@@ -133,4 +134,25 @@ fn the_issue_schema_accepts_digit_text_as_the_parser_does() {
     assert_eq!(forms[0]["type"], "integer");
     assert_eq!(forms[1]["type"], "string");
     assert_eq!(forms[1]["pattern"], "^([0-9]+|-)$");
+}
+
+#[test]
+fn the_project_is_required_on_the_mark_tools_and_optional_on_open_marks() {
+    assert!(mark_params(json!({"issue": 1, "phase": "impl"})).is_err());
+    assert!(super::params::named_project("").is_err());
+    let router = TtServer::new().tool_router;
+    for tool in router.list_all() {
+        let schema = &tool.input_schema;
+        let required = schema
+            .get("required")
+            .and_then(|names| names.as_array())
+            .is_some_and(|names| names.iter().any(|name| name == "project"));
+        let takes_project = schema["properties"].get("project").is_some();
+        assert_eq!(
+            takes_project && tool.name != "open_marks",
+            required,
+            "{}",
+            tool.name
+        );
+    }
 }
