@@ -152,6 +152,16 @@ tt skill install --no-hooks
 To remove the hooks, delete the `tt-time-logging` entries from
 `~/.claude/settings.json` and delete `~/.claude/hooks/tt-time-logging/`.
 
+### MCP server
+
+`tt mcp` serves the same time-logging tools over MCP, so an agent can call typed
+tools and not shell commands. Add it to Claude Code once:
+
+```sh
+claude mcp add --scope user tt -- tt mcp
+```
+
+The tools mirror `tt agent`. See [`tt mcp`](docs/usage.md#tt-mcp) for the list.
 ## Development
 
 With [mise](https://mise.jdx.dev) installed:

@@ -314,6 +314,27 @@ tt --skill > SKILL.md                      # bash, zsh, fish
 tt --skill | save path/to/SKILL.md         # Nushell
 ```
 
+### `tt mcp`
+
+Serve the agent time-logging tools to an MCP client over stdio, so an agent logs
+time through typed tools and not shell commands. The tools are `agent_begin`,
+`agent_touch`, `agent_end`, `agent_cancel`, `agent_resolve`, `agent_dismiss` and
+`open_marks`. Each one does what the `tt agent` command of the same name does.
+`open_marks` returns the data of `tt agent list` as JSON.
+
+```sh
+claude mcp add --scope user tt -- tt mcp
+```
+
+`phase` is one of `plan`, `impl`, `qa`, `review`, `docs`, `spike`, `explore` or
+`ops`. `issue` is a number or `"-"`. `project` is optional. It defaults to
+`$TT_PROJECT`, else the name of the server's working directory. A close that the
+CLI refuses with exit 65 comes back as a tool error with `refused: "gap"`, the gap
+and both totals. Call `agent_end` again with `full`, `trim` or `minutes`.
+
+stdout carries protocol frames only. The server prints no update notice, and its
+diagnostics go to stderr. It reads the same stores, config and environment
+variables as the CLI.
 ### `tt completions [shell]`
 
 Print the shell completion hook for `bash`, `zsh`, `fish`, `powershell`,

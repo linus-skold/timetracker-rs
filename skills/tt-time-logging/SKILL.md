@@ -200,6 +200,25 @@ so a machine still holding the old copies gets no automatic beat at all, and
 every mark then expires on the unvouched grace. Until it is re-run the
 per-prompt card also carries no session id, so nothing can pass `--session`.
 
+## MCP tools
+
+When the `tt` MCP server is connected, call its tools instead of the shell
+commands. Each tool does what the command of the same name does, with the same
+rules and the same logged time. All the rules in this file still apply.
+
+| Tool | Same as |
+|---|---|
+| `agent_begin`, `agent_touch`, `agent_end`, `agent_cancel` | `tt agent begin`, `touch`, `end`, `cancel` |
+| `agent_resolve`, `agent_dismiss` | `tt agent resolve`, `dismiss` |
+| `open_marks` | `tt agent list`, as JSON |
+
+`phase` is one of the eight phases and `issue` is a number or `"-"`. `project` is
+optional: it defaults to `$TT_PROJECT`, else the name of the server's working
+directory. A refused `agent_end` returns an error with `refused: "gap"`, the gap
+and both totals. Call it again with `full`, `trim` or `minutes`, as for `--full`,
+`--trim` or explicit minutes. There is no tool for `item`: use the shell.
+
+Set it up once with `claude mcp add --scope user tt -- tt mcp`.
 ## Working in parallel
 
 Marks are keyed `project/issue/phase`, plus an optional `--agent <label>`, so any
