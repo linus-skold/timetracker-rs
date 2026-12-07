@@ -25,9 +25,11 @@ function readStdin() {
   }
 }
 
-// `TT_PROJECT`, else the session's own directory. Never the hook process's own
-// cwd: it may sit in a worktree or an unrelated repo, and a wrong-but-resolvable
-// answer would beat the wrong project's marks. No project means no beat at all.
+// The same rule as `tt mcp`: `TT_PROJECT`; else the main repo's directory name,
+// which is right inside a worktree; else the top-level directory name; else the
+// session's own directory name. Never the hook process's own cwd: it may sit in a
+// worktree or an unrelated repo, and a wrong-but-resolvable answer would beat the
+// wrong project's marks. No cwd means no project, and no beat at all.
 function projectName(cwd) {
   if (process.env.TT_PROJECT) return process.env.TT_PROJECT;
   if (!cwd) {
@@ -37,19 +39,26 @@ function projectName(cwd) {
     );
     return null;
   }
-  try {
-    const root = execFileSync("git", ["rev-parse", "--show-toplevel"], {
-      encoding: "utf8",
-      cwd,
-      stdio: ["ignore", "pipe", "ignore"],
-    }).trim();
-    if (root) return root.split(/[\\/]/).pop();
-  } catch {
-    // not a repo: no project, no beat
+  const gitPath = (flag) => {
+    try {
+      return execFileSync(
+        "git",
+        ["rev-parse", "--path-format=absolute", flag],
+        { encoding: "utf8", cwd, stdio: ["ignore", "pipe", "ignore"] },
+      ).trim();
+    } catch {
+      return ""; // not a repo, or no git: fall through
+    }
+  };
+  const lastSegment = (path) => path.split(/[\\/]+/).filter(Boolean).pop() ?? null;
+  const common = gitPath("--git-common-dir");
+  const commonParts = common.split(/[\\/]+/).filter(Boolean);
+  // A submodule's or bare repo's common dir is not `<repo>/.git`.
+  if (commonParts.length > 1 && commonParts.at(-1) === ".git") {
+    return commonParts.at(-2);
   }
-  return null;
+  return lastSegment(gitPath("--show-toplevel")) ?? lastSegment(cwd);
 }
-
 const event = process.argv[2];
 if (!["begin", "end", "subagent", "prompt"].includes(event)) {
   process.stdout.write("{}");

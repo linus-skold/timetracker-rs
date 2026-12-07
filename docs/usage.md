@@ -328,13 +328,17 @@ claude mcp add --scope user tt -- tt mcp
 
 `phase` is one of `plan`, `impl`, `qa`, `review`, `docs`, `spike`, `explore` or
 `ops`. `issue` is a number or `"-"`. `project` is optional. It defaults to
-`$TT_PROJECT`, else the name of the server's working directory. A close that the
-CLI refuses with exit 65 comes back as a tool error with `refused: "gap"`, the gap
-and both totals. Call `agent_end` again with `full`, `trim` or `minutes`.
+`$TT_PROJECT` if not empty; else the main repo's directory name, which is right in a
+worktree; else the top-level directory name; else the working directory name. The
+activity hook uses the same rule. A close that the CLI refuses with exit 65 comes back as a tool error with `refused: "gap"`, the gap
+and both totals. Call `agent_end` again with `full`, `trim` or `minutes`. If the entry
+is logged but its mark cannot be cleared, the result is a success with
+`mark_cleared: false` and a `next` field. Do not retry the close; call `agent_cancel`.
 
 stdout carries protocol frames only. The server prints no update notice, and its
 diagnostics go to stderr. It reads the same stores, config and environment
 variables as the CLI.
+
 ### `tt completions [shell]`
 
 Print the shell completion hook for `bash`, `zsh`, `fish`, `powershell`,

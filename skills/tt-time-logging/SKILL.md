@@ -19,7 +19,7 @@ tt agent touch <project> <issue|-> <phase>                  # still working
 tt agent end   <project> <issue|-> <phase> "<summary>"      # done — logs real elapsed time
 ```
 
-`<project>` is `$TT_PROJECT`, else the repo directory name. `<issue>` is the
+`<project>` is `$TT_PROJECT`, else the repo name (see Naming). `<issue>` is the
 issue number, or `-`. `<phase>` is one of:
 
 | Work | Phase |
@@ -60,9 +60,11 @@ in [README.md](README.md), not here.
 
 ## Naming
 
-- **project** — resolve in order: **`$TT_PROJECT`** if it is set, else the repo
-  directory name `basename $(git rev-parse --show-toplevel)`, else ask. A directory
-  name is a guess that is usually right; `$TT_PROJECT` is a statement, and the two
+- **project** — resolve in order: **`$TT_PROJECT`** if it is set and not empty; else the
+  main repo's directory name, which is right inside a worktree (the parent of
+  `git rev-parse --path-format=absolute --git-common-dir`); else the name of
+  `git rev-parse --show-toplevel`; else the current directory's name. `tt mcp` and the
+  activity hook use this same order. A directory name is a guess that is usually right; `$TT_PROJECT` is a statement, and the two
   diverge for clones renamed on disk, for multi-repo projects, and for monorepos
   whose directory is not what time is billed to. (If the operator uses a per-repo
   environment manager such as `mise` or `direnv`, `$TT_PROJECT` is a natural thing
@@ -213,12 +215,12 @@ rules and the same logged time. All the rules in this file still apply.
 | `open_marks` | `tt agent list`, as JSON |
 
 `phase` is one of the eight phases and `issue` is a number or `"-"`. `project` is
-optional: it defaults to `$TT_PROJECT`, else the name of the server's working
-directory. A refused `agent_end` returns an error with `refused: "gap"`, the gap
+optional: it defaults to the project rule in Naming. A refused `agent_end` returns an error with `refused: "gap"`, the gap
 and both totals. Call it again with `full`, `trim` or `minutes`, as for `--full`,
 `--trim` or explicit minutes. There is no tool for `item`: use the shell.
 
 Set it up once with `claude mcp add --scope user tt -- tt mcp`.
+
 ## Working in parallel
 
 Marks are keyed `project/issue/phase`, plus an optional `--agent <label>`, so any

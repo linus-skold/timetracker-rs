@@ -162,6 +162,7 @@ claude mcp add --scope user tt -- tt mcp
 ```
 
 The tools mirror `tt agent`. See [`tt mcp`](docs/usage.md#tt-mcp) for the list.
+
 ## Development
 
 With [mise](https://mise.jdx.dev) installed:
