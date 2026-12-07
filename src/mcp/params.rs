@@ -98,10 +98,10 @@ impl JsonSchema for Issue {
 
     fn json_schema(_generator: &mut SchemaGenerator) -> Schema {
         json_schema!({
-            "description": "Issue number, or \"-\" for work with no issue.",
+            "description": "Issue number (a digit-only string also works), or \"-\" for work with no issue.",
             "oneOf": [
                 { "type": "integer", "minimum": 0 },
-                { "type": "string", "const": "-" },
+                { "type": "string", "pattern": "^([0-9]+|-)$" },
             ],
         })
     }

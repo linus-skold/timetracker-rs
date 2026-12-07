@@ -217,45 +217,52 @@ impl TimeEntry {
     /// Empty means no trim: no `end_time`, nothing left after clamping, or idle
     /// covering the whole span, which leaves the entry as it is.
     pub fn trim_spans(&self) -> Vec<(DateTime<Local>, DateTime<Local>)> {
-        let span_start = self.start_time;
-        let Some(span_end) = self.end_time else {
-            return Vec::new();
-        };
-
-        let mut gaps: Vec<IdleInterval> = self
-            .idle
-            .iter()
-            .map(|gap| IdleInterval {
-                start: gap.start.clamp(span_start, span_end),
-                end: gap.end.clamp(span_start, span_end),
-            })
-            .filter(|gap| gap.end > gap.start)
-            .collect();
-        gaps.sort_by_key(|gap| gap.start);
-        let mut holes: Vec<IdleInterval> = Vec::new();
-        for gap in gaps {
-            match holes.last_mut() {
-                Some(last) if gap.start <= last.end => last.end = last.end.max(gap.end),
-                _ => holes.push(gap),
-            }
+        match self.end_time {
+            Some(end) => trim_spans_within(self.start_time, end, &self.idle),
+            None => Vec::new(),
         }
-        if holes.is_empty() {
-            return Vec::new();
-        }
-
-        let mut spans: Vec<(DateTime<Local>, DateTime<Local>)> = Vec::new();
-        let mut cursor = span_start;
-        for hole in &holes {
-            if hole.start > cursor {
-                spans.push((cursor, hole.start));
-            }
-            cursor = hole.end;
-        }
-        if span_end > cursor {
-            spans.push((cursor, span_end));
-        }
-        spans
     }
+}
+
+/// [`TimeEntry::trim_spans`] for a span that is not stored yet, so a caller can ask
+/// what a trim would leave before it writes the entry.
+pub fn trim_spans_within(
+    span_start: DateTime<Local>,
+    span_end: DateTime<Local>,
+    idle: &[IdleInterval],
+) -> Vec<(DateTime<Local>, DateTime<Local>)> {
+    let mut gaps: Vec<IdleInterval> = idle
+        .iter()
+        .map(|gap| IdleInterval {
+            start: gap.start.clamp(span_start, span_end),
+            end: gap.end.clamp(span_start, span_end),
+        })
+        .filter(|gap| gap.end > gap.start)
+        .collect();
+    gaps.sort_by_key(|gap| gap.start);
+    let mut holes: Vec<IdleInterval> = Vec::new();
+    for gap in gaps {
+        match holes.last_mut() {
+            Some(last) if gap.start <= last.end => last.end = last.end.max(gap.end),
+            _ => holes.push(gap),
+        }
+    }
+    if holes.is_empty() {
+        return Vec::new();
+    }
+
+    let mut spans: Vec<(DateTime<Local>, DateTime<Local>)> = Vec::new();
+    let mut cursor = span_start;
+    for hole in &holes {
+        if hole.start > cursor {
+            spans.push((cursor, hole.start));
+        }
+        cursor = hole.end;
+    }
+    if span_end > cursor {
+        spans.push((cursor, span_end));
+    }
+    spans
 }
 
 #[derive(Debug, Serialize, Deserialize, Default, Clone)]

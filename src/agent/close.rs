@@ -116,11 +116,18 @@ pub fn end_mark(mark: MarkRef, close: Close) -> Result<Ended, Stop> {
                 if full {
                     measured
                 } else if trim {
-                    if trimmed == 0 {
+                    // The spans the recorder would store, in seconds: whole minutes
+                    // hide a sub-minute remainder.
+                    if crate::tracker::trim_spans_within(
+                        instant(entry_start)?,
+                        instant(ended)?,
+                        &idle,
+                    )
+                    .is_empty()
+                    {
                         // Nothing would be logged: the mark stays open, nothing is written.
                         return Err(Stop::bad_request(format!(
-                            "tt: --trim would log 0m, the gaps cover all of {}m — use --full or pass the real minutes",
-                            measured
+                            "tt: --trim would log 0s, the gaps cover all of the {measured}m span — use --full or pass the real minutes"
                         )));
                     }
                     // The measured span, not `trimmed`: `split_at_idle` cuts the same gaps.

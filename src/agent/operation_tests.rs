@@ -185,6 +185,37 @@ fn rounding_up_past_the_back_date_limit_is_rejected() {
 }
 
 #[test]
+fn trim_keeps_a_sub_minute_remainder_and_logs_it() {
+    let _guard = storage::env_guard();
+    storage::env_sandbox("agent-ops-trim-remainder");
+    let gap = audit::thresholds().gap;
+    // A flagged silence from the start to the first beat, then 30 s to the last
+    // beat: whole minutes floor the remainder to 0, the recorder stores 30 s.
+    let first_beat = (gap + 20) * 60;
+    write_mark(gap + 30, &[]);
+    let dir = marks::mark_dir().expect("a mark dir");
+    let key = marks::mark_key(MARK);
+    let start: i64 = fs::read_to_string(marks::mark_path(&dir, &key))
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
+    fs::write(
+        marks::beats_path(&dir, &key),
+        format!("{}\n{}\n", start + first_beat, start + first_beat + 30),
+    )
+    .unwrap();
+    let mut request = close("x", None, false);
+    request.trim = true;
+
+    let ended = end_mark(MARK, request)
+        .ok()
+        .expect("a trim that leaves 30 s is accepted");
+
+    assert_eq!(entry_count(), 1);
+    assert_eq!(ended.recorded.duration.num_seconds(), 30);
+}
+#[test]
 fn trim_over_a_span_that_is_all_gap_is_rejected_and_keeps_the_mark() {
     let _guard = storage::env_guard();
     storage::env_sandbox("agent-ops-trim-all-gap");
@@ -196,7 +227,7 @@ fn trim_over_a_span_that_is_all_gap_is_rejected_and_keeps_the_mark() {
     match end_mark(MARK, request) {
         Err(Stop::Rejected { code, lines }) => {
             assert_eq!(code, 64);
-            assert!(lines[0].contains("--trim would log 0m"), "{lines:?}");
+            assert!(lines[0].contains("--trim would log 0s"), "{lines:?}");
         }
         _ => panic!("a trim that leaves nothing must be rejected"),
     }

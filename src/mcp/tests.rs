@@ -120,3 +120,17 @@ fn an_uncleared_mark_is_a_success_that_says_not_to_retry() {
     let next = body["next"].as_str().unwrap();
     assert!(next.contains("Do not retry") && next.contains("agent_cancel"));
 }
+
+#[test]
+fn the_issue_schema_accepts_digit_text_as_the_parser_does() {
+    let router = TtServer::new().tool_router;
+    let begin = router
+        .list_all()
+        .into_iter()
+        .find(|tool| tool.name == "agent_begin")
+        .expect("agent_begin");
+    let forms = &begin.input_schema["properties"]["issue"]["oneOf"];
+    assert_eq!(forms[0]["type"], "integer");
+    assert_eq!(forms[1]["type"], "string");
+    assert_eq!(forms[1]["pattern"], "^([0-9]+|-)$");
+}
