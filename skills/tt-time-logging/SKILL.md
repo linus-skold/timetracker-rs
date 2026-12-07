@@ -8,10 +8,19 @@ description: Time-logging contract for coding agents working in a repo tracked w
 **Before your first file-changing tool call, open a mark; close it when that
 phase of work finishes** — `tt agent begin|touch|end <project> <issue|-> <phase>
 ["<summary>" on end]`. Project: `$TT_PROJECT`, else the repo directory name.
-Phase: `plan|impl|qa|review|docs|spike|explore|ops`. Full contract: session-start
-context or `/tt-time-logging`.
+Phase: `plan|impl|qa|review|docs|spike|explore|ops`. With the `tt` MCP server
+connected, use its `agent_begin|touch|end` tools first; else use these commands.
+Full contract: session-start context or `/tt-time-logging`.
 
 <!-- card:end — everything above is the per-prompt card; see scripts/tt-contract-hook.mjs -->
+
+**MCP or CLI.** If the `tt` MCP server is connected and its tools are in your tool
+list, use the tools. Use the CLI commands when the server is not connected, when
+the tools are not in your tool list, when a tool call fails because the server is
+down, or when no tool does the action (`item`, `audit`, and reads other than
+`open_marks`). The rules and the logged time are the same on both routes. Both
+routes share one store, so a mark that you begin on one route you can end on the
+other. Where you can, begin and end a mark on the same route.
 
 ```sh
 tt agent begin <project> <issue|-> <phase>
@@ -100,7 +109,31 @@ tag duplicating it only made every project appear twice in the tag list.
 `#agent` comes only from `item` and `end`. A plain `tt log …` written by hand stays
 unmarked, which is what makes the two distinguishable at all.
 
+## MCP tools
+
+When the `tt` MCP server is connected, call its tools instead of the shell
+commands. Each tool does what the command of the same name does, with the same
+rules and the same logged time. All the rules in this file still apply.
+
+| Tool | Same as |
+|---|---|
+| `agent_begin`, `agent_touch`, `agent_end`, `agent_cancel` | `tt agent begin`, `touch`, `end`, `cancel` |
+| `agent_resolve`, `agent_dismiss` | `tt agent resolve`, `dismiss` |
+| `open_marks` | `tt agent list`, as JSON |
+
+`phase` is one of the eight phases and `issue` is a number or `"-"`. `project` is
+optional: it defaults to the project rule in Naming. `open_marks` with no project
+lists the marks of every project. A refused `agent_end` returns an error with
+`refused: "gap"`, the gap and both totals, and `options`. Call it again with one
+of the `options` (`full` or `trim`), or with explicit `minutes`. `trim` is not
+always offered: it can leave nothing to log. There is no tool for `item`: use the
+shell.
+
+Set it up once with `claude mcp add --scope user tt -- tt mcp`.
+
 ## Commands
+
+This is the CLI route. Use it when the MCP tools are not available; see MCP or CLI.
 
 `begin`/`touch`/`end` is the primary flow: open a mark when a piece of work
 starts, touch it if it runs long, and close it when the work is done. `end`
@@ -201,28 +234,6 @@ directly). The hook scripts are copied into Claude Code's own hooks directory,
 so a machine still holding the old copies gets no automatic beat at all, and
 every mark then expires on the unvouched grace. Until it is re-run the
 per-prompt card also carries no session id, so nothing can pass `--session`.
-
-## MCP tools
-
-When the `tt` MCP server is connected, call its tools instead of the shell
-commands. Each tool does what the command of the same name does, with the same
-rules and the same logged time. All the rules in this file still apply.
-
-| Tool | Same as |
-|---|---|
-| `agent_begin`, `agent_touch`, `agent_end`, `agent_cancel` | `tt agent begin`, `touch`, `end`, `cancel` |
-| `agent_resolve`, `agent_dismiss` | `tt agent resolve`, `dismiss` |
-| `open_marks` | `tt agent list`, as JSON |
-
-`phase` is one of the eight phases and `issue` is a number or `"-"`. `project` is
-optional: it defaults to the project rule in Naming. `open_marks` with no project
-lists the marks of every project. A refused `agent_end` returns an error with
-`refused: "gap"`, the gap and both totals, and `options`. Call it again with one
-of the `options` (`full` or `trim`), or with explicit `minutes`. `trim` is not
-always offered: it can leave nothing to log. There is no tool for `item`: use the
-shell.
-
-Set it up once with `claude mcp add --scope user tt -- tt mcp`.
 
 ## Working in parallel
 
